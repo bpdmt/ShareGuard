@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import re
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional
@@ -87,6 +88,11 @@ RULES: List[Rule] = [
     Rule("jwt", "JWT 令牌",
          re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"),
          "high", "凭据类敏感信息", "delete"),
+    # 口令字段要先于手机号/邮箱等占位：password=13800138000 应整条按口令删除，
+    # 而不是只把里面的手机号打码、留下 password=138****8000
+    Rule("access_code", "口令 / 验证码类字段",
+         re.compile(r"(?i)(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;，；。]{4,64}"),
+         "high", "凭据类敏感信息", "delete"),
     Rule("cn_id", "居民身份证号（18 位）",
          re.compile(r"(?<![0-9A-Za-z])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![0-9A-Za-z])"),
          "high", "《个人信息保护法》第 28 条 敏感个人信息（身份证件号码）", "token"),
@@ -105,9 +111,6 @@ RULES: List[Rule] = [
     Rule("internal_url", "内部域名 / 链接",
          re.compile(r"https?://[A-Za-z0-9.\-]+\.(?:internal|intranet|corp|local|oa)(?![a-z])[^\s，。；)）]*", re.IGNORECASE),
          "medium", "内网资产信息", "mask"),
-    Rule("access_code", "口令 / 验证码类字段",
-         re.compile(r"(?i)(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;，；。]{4,64}"),
-         "high", "凭据类敏感信息", "delete"),
 ]
 
 
@@ -116,12 +119,21 @@ def _overlaps(a: tuple, b: tuple) -> bool:
 
 
 def scan_text(text: str, custom_terms: Optional[List[str]] = None) -> List[Finding]:
-    """对 text 做规则扫描，返回不重叠的 Finding 列表（按出现位置排序）。"""
+    """对 text 做规则扫描，返回不重叠的 Finding 列表（按出现位置排序）。
+
+    占位区间用「按起点有序 + 二分查找」维护（已接受区间互不重叠），
+    复杂度 O(n log n)，避免长文档下 O(n²) 卡顿。
+    """
     if not text:
         return []
-    taken: List[tuple] = []          # 已占用区间
+    taken_s: List[int] = []          # 已占用区间的起点（升序）
+    taken_e: List[int] = []          # 与 taken_s 平行的终点
     findings: List[Finding] = []
     counter = 0
+
+    def is_taken(s: int, e: int) -> bool:
+        i = bisect.bisect_left(taken_s, e)   # 起点 < e 的区间个数
+        return i > 0 and taken_e[i - 1] > s
 
     def add(ftype, label, s, e, raw, severity, basis, advice, note=""):
         nonlocal counter
@@ -130,7 +142,9 @@ def scan_text(text: str, custom_terms: Optional[List[str]] = None) -> List[Findi
             id=f"F{counter:02d}", type=ftype, label=label, start=s, end=e,
             text=raw, severity=severity, basis=basis, advice=advice, note=note,
         ))
-        taken.append((s, e))
+        i = bisect.bisect_left(taken_s, s)
+        taken_s.insert(i, s)
+        taken_e.insert(i, e)
 
     for rule in RULES:
         for m in rule.pattern.finditer(text):
@@ -139,7 +153,7 @@ def scan_text(text: str, custom_terms: Optional[List[str]] = None) -> List[Findi
             if rule.type == "cn_id":
                 if not valid_cn_id(raw):
                     # 校验位不对：降级为低置信提示，避免误报淹没真阳性
-                    if _overlaps((s, e), (0, 0)) or any(_overlaps((s, e), t) for t in taken):
+                    if is_taken(s, e):
                         continue
                     add("cn_id_suspect", "疑似身份证号（校验位不符，需人工确认）", s, e, raw,
                         "low", "可能是形近数字串，也可能是错号", "review", note="校验位不符")
@@ -148,7 +162,7 @@ def scan_text(text: str, custom_terms: Optional[List[str]] = None) -> List[Findi
                 digits = re.sub(r"\D", "", raw)
                 if not luhn_ok(digits):
                     continue  # Luhn 不过多半是普通长数字（订单号等），不报
-            if any(_overlaps((s, e), t) for t in taken):
+            if is_taken(s, e):
                 continue
             add(rule.type, rule.label, s, e, raw, rule.severity, rule.basis, rule.advice)
 
@@ -159,7 +173,7 @@ def scan_text(text: str, custom_terms: Optional[List[str]] = None) -> List[Findi
             continue
         for m in re.finditer(re.escape(term), text):
             s, e = m.span()
-            if any(_overlaps((s, e), t) for t in taken):
+            if is_taken(s, e):
                 continue
             add("custom_term", f"自定义敏感词「{term}」", s, e, m.group(0),
                 "high", "用户声明的内部信息（未公开项目名/客户名/代号）", "token")

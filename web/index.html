@@ -138,7 +138,7 @@
 <script>
 (function(){
   const $ = id => document.getElementById(id);
-  let state = { review:null, redact:null, decisions:{}, tab:'san' };
+  let state = { review:null, reviewText:null, stale:false, redact:null, decisions:{}, tab:'san' };
 
   const SAMPLE = `各位好，以下是本周项目同步（请勿外传内部版本）：
 
@@ -151,14 +151,27 @@
 
   function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function refreshCount(){ $('charCount').textContent = $('docText').value.length + ' 字符'; }
-  $('docText').addEventListener('input', refreshCount);
+  // 体检后正文又被改动 → 旧命中区间失效，必须重新体检，避免「静默跳过脱敏」
+  function syncReviewValidity(){
+    if(!state.review) return;
+    const same = $('docText').value === state.reviewText;
+    state.stale = !same;
+    $('btnRedact').disabled = !same;
+    if(same){
+      $('reviewStatus').textContent = '体检完成：' + state.review.findings.length + ' 处命中';
+    } else {
+      $('reviewStatus').textContent = '正文已修改，旧体检结果已失效，请重新点「① 让 Agent 开始体检」';
+      $('redactStatus').textContent = '';
+    }
+  }
+  $('docText').addEventListener('input', () => { refreshCount(); syncReviewValidity(); });
 
-  $('loadSample').onclick = () => { $('docText').value = SAMPLE; $('docName').value = '周报草稿（含敏感信息样例）.md'; refreshCount(); };
+  $('loadSample').onclick = () => { $('docText').value = SAMPLE; $('docName').value = '周报草稿（含敏感信息样例）.md'; refreshCount(); syncReviewValidity(); };
 
   $('fileInput').addEventListener('change', e => {
     const f = e.target.files[0]; if(!f) return;
     const r = new FileReader();
-    r.onload = () => { $('docText').value = r.result; $('docName').value = f.name; refreshCount(); };
+    r.onload = () => { $('docText').value = r.result; $('docName').value = f.name; refreshCount(); syncReviewValidity(); };
     r.readAsText(f, 'utf-8');
   });
 
@@ -191,13 +204,14 @@
     if(!text.trim()){ alert('请先粘贴文档或载入示例文档'); return; }
     $('btnReview').disabled = true; $('reviewStatus').textContent = 'Agent 正在体检…';
     $('findings').innerHTML = ''; $('redactStatus').textContent=''; $('btnRedact').disabled = true;
+    state.review = null; state.reviewText = null; state.stale = false; state.redact = null; state.decisions = {};
     try {
       const terms = $('customTerms').value.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
       const res = await fetch('/api/review', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({text, doc_name: $('docName').value, custom_terms: terms, use_llm: $('useLlm').checked})});
       const data = await res.json();
       if(!res.ok){ throw new Error(data.error || '体检失败'); }
-      state.review = data; state.redact = null; state.decisions = {};
+      state.review = data; state.reviewText = text; state.stale = false; state.redact = null; state.decisions = {};
       renderSteps(data.steps, data.llm_note ? ('语义层：' + data.llm_note) : '');
       // 风险横幅
       const r = data.risk;
@@ -233,9 +247,14 @@
 
   $('btnRedact').onclick = async () => {
     if(!state.review) return;
+    const text = $('docText').value;
+    if(state.stale || text !== state.reviewText){
+      $('btnRedact').disabled = true;
+      $('redactStatus').textContent = '正文已修改，旧体检结果已失效，请先重新体检';
+      return;
+    }
     $('btnRedact').disabled = true; $('redactStatus').textContent = '正在生成…';
     try {
-      const text = $('docText').value;
       const res = await fetch('/api/redact', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({text, doc_name: $('docName').value, findings: state.review.findings, decisions: state.decisions, purpose: '对外分享前体检'})});
       const data = await res.json();
@@ -244,9 +263,14 @@
       $('stats').textContent = '处置：占位替换 ' + data.stats.token + ' · 打码 ' + data.stats.mask + ' · 删除 ' + data.stats.delete + ' · 保留 ' + data.stats.keep + '（' + data.stats.chars_before + ' → ' + data.stats.chars_after + ' 字符）';
       showTab('san');
       ['btnDownSan','btnDownRep','btnCopy'].forEach(id => $(id).disabled = false);
-      $('redactStatus').textContent = '已生成，请下载并在分享前人工复核一遍。';
+      const sk = data.stats.skipped || 0;
+      if(sk > 0){
+        $('redactStatus').textContent = '注意：有 ' + sk + ' 条命中与当前正文对不上、已被跳过，结果可能不完整，请重新体检后再生成！';
+      } else {
+        $('redactStatus').textContent = '已生成，请下载并在分享前人工复核一遍。';
+      }
     } catch(err){ $('redactStatus').textContent = '出错：' + err.message; }
-    finally { $('btnRedact').disabled = false; }
+    finally { $('btnRedact').disabled = !!(state.stale || $('docText').value !== state.reviewText); }
   };
 
   function showTab(tab){

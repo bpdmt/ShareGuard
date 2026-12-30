@@ -69,7 +69,7 @@ ShareGuard/
 │   └── fi_adapter.py  # Future AGI 适配：fixture 评测、eval rows、guard_export 护栏、可选云端评估
 ├── web/index.html     # 单页控制台（无外部资源，原生 JS；?demo= 自动演示模式）
 ├── qwenpaw-skill/shareguard-privacy-check/  # QwenPaw Skill 包（SKILL.md、agent-card.json、scripts/）
-├── tests/             # unittest：test_core.py（13）、test_extras.py（6）
+├── tests/             # unittest：test_core.py（13）、test_extras.py（6）、test_security.py（15）
 ├── examples/draft.md  # 示例文档
 ├── scripts/make_demo_video.py  # 截图+TTS→demo.mp4 合成脚本
 ├── docs/参赛说明.md + docs/demo/ # 参赛文案、90 秒分镜、截图与旁白素材
@@ -80,13 +80,22 @@ ShareGuard/
 
 API（JSON）：
 - `POST /api/review` `{text, doc_name?, custom_terms?: [], use_llm?: bool}` → `{findings, risk, steps, llm_note}`
-- `POST /api/redact` `{text, doc_name?, findings, decisions: {F01:"token"|"mask"|"delete"|"keep"}}` → `{sanitized, report_md, stats}`（服务端会再校验命中区间与原文是否对得上，防篡改）
+- `POST /api/redact` `{text, doc_name?, findings, decisions: {F01:"token"|"mask"|"delete"|"keep"}}` → `{sanitized, report_md, stats}`（服务端会再校验命中区间与原文是否对得上，防篡改；`stats.skipped` 为对不上而被跳过的条数）
+
+安全基线（v0.1 安全审查后加固）：
+- 仅监听 `127.0.0.1`，并校验 `Host`（防 DNS rebinding）、`Origin`（防跨站 POST）、`Content-Type`（只收 `application/json`，不合法返回 415）；
+- 响应带 `CSP`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；
+- 上限：请求体 4MB、单次文本 50 万字符、单次 findings 2 万条；任何异常都返回 JSON 错误，不裸断连接；连接 30 秒读超时；
+- 性能：区间占位用「有序区间 + 二分」，94 万字符 / 2 万处命中从 15.2s 降到 0.17s；报告行号一次预计算；
+- 规则顺序：`access_code` 提前到手机号/邮箱之前，`password=13800138000` 整条按口令删除而不是只打码手机号；
+- 审计报告对 label / basis / doc_name 做 Markdown 表格转义，非法严重级回退为「中」，防构造内容污染报告；
+- 前端：体检后再改正文会立即禁用「生成脱敏副本」并提示重新体检，避免旧区间静默跳过造成漏脱敏。
 
 ## 测试
 
 ```bash
 cd ShareGuard
-python -m unittest discover -s tests -p "test_*.py" -v    # 19 个用例（核心 13 + CLI/FI 适配 6）
+python -m unittest discover -s tests -p "test_*.py" -v    # 34 个用例（核心 13 + CLI/FI 适配 6 + 安全/性能 15）
 ```
 
 ## 命令行（CLI）与 QwenPaw Skill

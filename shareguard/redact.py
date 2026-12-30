@@ -1,6 +1,7 @@
 """ShareGuard 脱敏执行器：按「人工确认后的决策」生成脱敏副本与审计报告（Markdown）。"""
 from __future__ import annotations
 
+import bisect
 from datetime import datetime
 from typing import Dict, List
 
@@ -13,6 +14,18 @@ SHORT = {
 }
 
 VALID_DECISIONS = {"token", "mask", "delete", "keep"}
+VALID_SEVERITIES = {"high", "medium", "low"}
+
+
+def _md_cell(value, limit: int = 120) -> str:
+    """把任意值压成可安全放进 Markdown 表格单元格的一行文本（防 | 和换行破坏表格）。"""
+    s = str(value if value is not None else "")
+    s = s.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    s = s.replace("|", "\\|")
+    s = " ".join(s.split())
+    if len(s) > limit:
+        s = s[: limit - 1] + "…"
+    return s
 
 
 def mask_value(text: str, ftype: str) -> str:
@@ -92,19 +105,27 @@ def apply_decisions(text: str, findings: List[Finding], decisions: Dict[str, str
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     lines = text.splitlines() or [""]
     sev_cn = {"high": "高", "medium": "中", "low": "低"}
+    nl_positions = [i for i, ch in enumerate(text) if ch == "\n"]
+
+    def line_col(pos: int) -> str:
+        idx = bisect.bisect_left(nl_positions, pos)
+        last_nl = nl_positions[idx - 1] if idx > 0 else -1
+        return f"L{idx + 1}:C{pos - last_nl}"
+
     lines_out = [
         "# ShareGuard 分享前隐私体检报告", "",
         f"- 生成时间：{now}",
-        f"- 文档：{doc_name}（{len(text)} 字符 / {len(lines)} 行）",
+        f"- 文档：{_md_cell(doc_name)}（{len(text)} 字符 / {len(lines)} 行）",
         "- 体检引擎：ShareGuard 规则引擎 v0.1（本地离线，候选由 Agent 生成，处置由人工逐条确认）",
-        f"- 使用场景：{meta.get('purpose') or '对外分享前体检'}",
+        f"- 使用场景：{_md_cell(meta.get('purpose') or '对外分享前体检')}",
         "",
         "## 一、处置统计", "",
         "| 类型 | 命中 | 占位符替换(token) | 打码(mask) | 删除(delete) | 人工保留(keep) |",
         "|---|---:|---:|---:|---:|---:|",
     ]
     for label, row in counts.items():
-        lines_out.append(f"| {label} | {row['命中']} | {row['token']} | {row['mask']} | {row['delete']} | {row['keep']} |")
+        lines_out.append(f"| {_md_cell(label)} | {row['命中']} | {row['token']} | {row['mask']} "
+                         f"| {row['delete']} | {row['keep']} |")
     if not counts:
         lines_out.append("| （无） | 0 | 0 | 0 | 0 | 0 |")
 
@@ -113,12 +134,13 @@ def apply_decisions(text: str, findings: List[Finding], decisions: Dict[str, str
                   "|---|---|---|---|---|---|---|"]
     for item in plan:
         f = item["finding"]
-        preview = mask_value(f.text, f.type).replace("|", "\\|").replace("\n", " ")
+        preview = mask_value(f.text, f.type).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
         if len(preview) > 40:
             preview = preview[:37] + "…"
+        sev = f.severity if f.severity in VALID_SEVERITIES else "medium"
         lines_out.append(
-            f"| {f.id} | {f.label} | {_line_col(text, f.start)} | {preview} | {sev_cn.get(f.severity, f.severity)} "
-            f"| {item['decision']} | {f.basis} |"
+            f"| {_md_cell(f.id, 20)} | {_md_cell(f.label)} | {line_col(f.start)} | {preview} | {sev_cn[sev]} "
+            f"| {_md_cell(item['decision'], 20)} | {_md_cell(f.basis, 200)} |"
         )
     if not plan:
         lines_out.append("| - | 未发现规则内敏感信息 | - | - | - | - | - |")
@@ -129,7 +151,7 @@ def apply_decisions(text: str, findings: List[Finding], decisions: Dict[str, str
         lines_out.append(f"- 共 {len(kept)} 处被人工判定为「可保留」，请在分享前再次确认理由：")
         for p in kept:
             f = p["finding"]
-            lines_out.append(f"  - {f.id} {f.label}（{_line_col(text, f.start)}）")
+            lines_out.append(f"  - {_md_cell(f.id, 20)} {_md_cell(f.label)}（{line_col(f.start)}）")
     else:
         lines_out.append("- 本次所有命中项均按建议处置，无人工保留项。")
     lines_out += ["", "## 四、声明", "",
