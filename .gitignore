@@ -3,3 +3,10 @@ __pycache__/
 .pytest_cache/
 *.shareguard.*.md
 
+docs/demo/clips/
+docs/demo/chk*.png
+docs/demo/cap*.txt
+docs/demo/title*.txt
+docs/demo/sub*.txt
+
+docs/demo/list.txt

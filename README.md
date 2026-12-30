@@ -64,10 +64,16 @@ ShareGuard/
 │   ├── detectors.py   # 规则引擎：校验位/Luhn/正则 + 自定义词；Finding 数据类 + 风险汇总
 │   ├── redact.py      # 按人工决策替换，生成脱敏副本 + Markdown 审计报告
 │   ├── agent.py       # 审查 Agent：5 步轨迹 + 可选本机 Ollama 语义提示
-│   └── server.py      # 标准库 http.server：/、/api/health、/api/review、/api/redact（仅 127.0.0.1）
-├── web/index.html     # 单页控制台（无外部资源，原生 JS）
-├── tests/test_core.py # unittest 单测（校验位、Luhn、防重叠、脱敏、报告不泄原文）
-├── scripts/           # 说明与辅助脚本
+│   ├── server.py      # 标准库 http.server：/、/api/health、/api/review、/api/redact（仅 127.0.0.1）
+│   ├── cli.py         # 命令行入口（check，退出码 2/1/0，可写 out-dir）
+│   └── fi_adapter.py  # Future AGI 适配：fixture 评测、eval rows、guard_export 护栏、可选云端评估
+├── web/index.html     # 单页控制台（无外部资源，原生 JS；?demo= 自动演示模式）
+├── qwenpaw-skill/shareguard-privacy-check/  # QwenPaw Skill 包（SKILL.md、agent-card.json、scripts/）
+├── tests/             # unittest：test_core.py（13）、test_extras.py（6）
+├── examples/draft.md  # 示例文档
+├── scripts/make_demo_video.py  # 截图+TTS→demo.mp4 合成脚本
+├── docs/参赛说明.md + docs/demo/ # 参赛文案、90 秒分镜、截图与旁白素材
+├── demo.mp4           # 演示视频（约 52 秒，1080p）
 ├── start.cmd / start.sh
 └── README.md
 ```
@@ -80,8 +86,37 @@ API（JSON）：
 
 ```bash
 cd ShareGuard
-python -m unittest tests.test_core -v    # 13 个用例
+python -m unittest discover -s tests -p "test_*.py" -v    # 19 个用例（核心 13 + CLI/FI 适配 6）
 ```
+
+## 命令行（CLI）与 QwenPaw Skill
+
+```bash
+# 1) 命令行体检：打印命中清单；--out-dir 写出脱敏副本 + 审计报告 + findings.json
+python -m shareguard.cli check examples/draft.md --terms 天枢计划,星海科技 --out-dir out
+#    退出码：2=高风险 1=中风险 0=安全/低风险（便于脚本/CI 判断）
+#    人工保留某项：--keep F01     自定义处置：--decisions {"F01":"mask"}
+
+# 2) QwenPaw Skill 包（qwenpaw-skill/shareguard-privacy-check/：SKILL.md + agent-card.json + scripts/）
+python qwenpaw-skill/shareguard-privacy-check/scripts/shareguard_check.py examples/draft.md --out-dir out
+```
+
+QwenPaw Skill 包用于魔搭 QwenPaw 共创大赛「Agent Card 共创 · 题 09 文档对外分享前的隐私检查」；发布与安装方式见 `qwenpaw-skill/shareguard-privacy-check/README.md`（`modelscope agent install -r bpdmtcc/shareguard-privacy-check`，需用户本人登录上传）。
+
+## Future AGI 适配层（Agent 可靠性）
+
+```bash
+python -m shareguard.fi_adapter selftest   # 5 个带标注样例：precision/recall/F1 + 脱敏后零明文残留
+python -m shareguard.fi_adapter rows       # 转成通用评测行（input/output/expected），可喂 Future AGI Evaluate
+python -m shareguard.fi_adapter cloud      # 可选：配置 FI_API_KEY / FI_SECRET_KEY + ai-evaluation SDK 后调云端评估；否则自动降级
+```
+
+- `shareguard/fi_adapter.py` 还提供 `guard_export()` 护栏（未人工确认不得导出），以及可复现的标注样例集；
+- 未安装 SDK / 未配密钥时一切照常本地运行（实测 `precision=1.0, recall=1.0, redaction_leaks=0`）。
+
+## 演示视频
+
+`demo.mp4`（1920×1080，30fps，约 52 秒，含中文旁白与字幕）：真实界面截图（Chrome 无头打开 `?demo=sample|review|report` 自动演示模式）+ TTS 旁白，由 `scripts/make_demo_video.py` 可复现生成。仓库：`https://github.com/bpdmt/ShareGuard`。
 
 ## 负责任 AI 设计
 

@@ -1,0 +1,26 @@
+{
+  "name": "shareguard-privacy-check",
+  "display_name": "ShareGuard 分享前隐私体检",
+  "description": "对外分享文档（周报/复盘/工单/笔记）前的本地隐私体检：识别身份证号、手机号、银行卡、邮箱、私钥与密钥、内网 IP 与内网链接、自定义内部代号，逐条给出依据与处置建议，生成脱敏副本与 Markdown 审计报告。本地离线，原文不出本机。",
+  "version": "0.1.0",
+  "url": "http://127.0.0.1:8090",
+  "homepage": "https://github.com/bpdmt/ShareGuard",
+  "license": "MIT",
+  "author": "bpdmtcc",
+  "tags": ["privacy", "redaction", "local-first", "document", "audit"],
+  "capabilities": {},
+  "default_input_modes": ["text/plain", "text/markdown"],
+  "default_output_modes": ["text/plain", "text/markdown", "application/json"],
+  "skills": [
+    {
+      "id": "shareguard-privacy-check",
+      "name": "ShareGuard 分享前隐私体检",
+      "description": "逐条列出文档中的敏感内容并给出脱敏副本与审计报告；高风险项默认必须脱敏，是否保留由用户逐条确认。",
+      "examples": [
+        "帮我看下这份周报能不能直接发给客户，顺便脱敏",
+        "把 draft.md 体检一遍，输出脱敏副本和审计报告"
+      ],
+      "entry": "scripts/shareguard_check.py"
+    }
+  ]
+}

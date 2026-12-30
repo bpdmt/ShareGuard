@@ -274,6 +274,29 @@
   };
 
   refreshCount();
+
+  /* ---------- 自动演示模式：?demo=sample|review|report|san（用于录屏 / 无头截图） ---------- */
+  const demo = new URLSearchParams(location.search).get('demo');
+  if (demo) {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const waitFor = async (cond, ms) => { const t0 = Date.now(); while (!cond() && Date.now() - t0 < ms) await sleep(100); };
+    (async () => {
+      $('docText').value = SAMPLE;
+      $('docName').value = '周报草稿（含敏感信息样例）.md';
+      $('customTerms').value = '天枢计划, 星海科技';
+      refreshCount();
+      if (demo === 'sample') { await sleep(600); return; }
+      $('btnReview').click();
+      await waitFor(() => state.review, 15000);
+      await sleep(400);
+      if (demo === 'review') { await sleep(300); return; }
+      $('btnRedact').click();
+      await waitFor(() => state.redact, 15000);
+      await sleep(300);
+      showTab(demo === 'san' ? 'san' : 'rep');
+      await sleep(300);
+    })();
+  }
 })();
 </script>
 </body>
