@@ -11,6 +11,7 @@ SHORT = {
     "cn_id": "身份证号", "cn_id_suspect": "疑似证件号", "phone": "手机号", "bank_card": "银行卡号",
     "email": "邮箱", "private_ip": "内网IP", "internal_url": "内网链接", "api_key": "密钥",
     "jwt": "令牌", "private_key": "私钥", "access_code": "口令", "custom_term": "敏感词",
+    "uscc": "信用代码", "passport": "护照号", "plate": "车牌号",
 }
 
 VALID_DECISIONS = {"token", "mask", "delete", "keep"}
@@ -51,6 +52,12 @@ def mask_value(text: str, ftype: str) -> str:
         return f"{parts[0]}.*.*.{parts[-1]}" if len(parts) == 4 else "***"
     if ftype == "internal_url":
         return t[:8] + "…〔内部链接〕"
+    if ftype == "passport" and len(t) >= 6:
+        return t[:2] + "***" + t[-2:]
+    if ftype == "plate" and len(t) >= 6:
+        return t[:2] + "***" + t[-1]
+    if ftype == "uscc" and len(t) >= 8:
+        return t[:4] + "***" + t[-2:]
     if len(t) <= 4:
         return "*" * len(t)
     return t[:2] + "*" * (len(t) - 4) + t[-2:]

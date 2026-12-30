@@ -42,6 +42,20 @@ def luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
+_USCC_CHARS = "0123456789ABCDEFGHJKLMNPQRTUWXY"
+_USCC_W = [1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28]
+
+
+def valid_uscc(s: str) -> bool:
+    """统一社会信用代码校验（GB 32100-2015，18 位，mod 31）。"""
+    s = s.upper()
+    if len(s) != 18 or any(c not in _USCC_CHARS for c in s):
+        return False
+    total = sum(_USCC_CHARS.index(c) * w for c, w in zip(s[:17], _USCC_W))
+    check = (31 - total % 31) % 31
+    return _USCC_CHARS[check] == s[17]
+
+
 # --------------------------------------------------------------------------
 # 数据结构
 # --------------------------------------------------------------------------
@@ -105,6 +119,16 @@ RULES: List[Rule] = [
     Rule("email", "电子邮箱",
          re.compile(r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,}@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"),
          "medium", "《个人信息保护法》个人信息（联系方式）", "mask"),
+    Rule("uscc", "统一社会信用代码（18 位）",
+         re.compile(r"(?<![0-9A-HJ-NPQRTUWXY])[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}(?![0-9A-HJ-NPQRTUWXY])"),
+         "medium", "GB 32100 法人和其他组织统一社会信用代码，可关联企业/组织主体", "mask"),
+    Rule("passport", "护照号（中国）",
+         re.compile(r"(?<![A-Za-z0-9])(?:E[A-Z0-9]\d{7}|G\d{8})(?![A-Za-z0-9])"),
+         "high", "《个人信息保护法》第 28 条 敏感个人信息（出入境证件号码）", "token"),
+    Rule("plate", "车牌号（中国大陆）",
+         re.compile(r"(?<![A-Za-z0-9\u4e00-\u9fff])[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]"
+                    r"[A-HJ-NP-Z](?:[A-HJ-NP-Z0-9]{5}|[A-HJ-NP-Z0-9]{6})[挂学警港澳]?(?![A-Za-z0-9])"),
+         "medium", "《个人信息保护法》个人信息（车辆/行踪关联信息）", "mask"),
     Rule("private_ip", "内网 IP 地址",
          re.compile(r"(?<![\d.])(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?![\d.])"),
          "medium", "内网资产信息，对外分享会暴露网络拓扑", "mask"),
@@ -162,6 +186,8 @@ def scan_text(text: str, custom_terms: Optional[List[str]] = None) -> List[Findi
                 digits = re.sub(r"\D", "", raw)
                 if not luhn_ok(digits):
                     continue  # Luhn 不过多半是普通长数字（订单号等），不报
+            if rule.type == "uscc" and not valid_uscc(raw):
+                continue  # 校验位不过的多半是普通编码/流水号，不报
             if is_taken(s, e):
                 continue
             add(rule.type, rule.label, s, e, raw, rule.severity, rule.basis, rule.advice)

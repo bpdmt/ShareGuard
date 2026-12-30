@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .agent import run_review
 from .detectors import Finding
+from .docx_reader import load_any_text
 from .redact import apply_decisions
 
 
@@ -23,7 +24,10 @@ def _load_text(path: str) -> str:
     p = Path(path)
     if not p.exists():
         raise SystemExit(f"找不到文件：{path}")
-    return p.read_text(encoding="utf-8", errors="replace")
+    try:
+        return load_any_text(p)
+    except ValueError as exc:
+        raise SystemExit(f"读取失败：{exc}") from exc
 
 
 def cmd_check(args) -> int:

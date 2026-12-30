@@ -53,6 +53,10 @@
   .finding .basis{font-size:12px;color:var(--muted);margin-bottom:6px}
   .finding select{padding:4px 8px;border-radius:6px;border:1px solid var(--line);font:inherit;font-size:12px}
   pre.out{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px;font-size:12px;overflow:auto;max-height:340px;white-space:pre-wrap;word-break:break-word;margin:0}
+  .diff-line{display:block;padding:0 4px;border-radius:3px}
+  .diff-del{background:#3b1219;color:#ffb4ab}
+  .diff-add{background:#0b2e1f;color:#7ee2a8}
+  .diff-eq{color:#94a3b8}
   .tabs{display:flex;gap:6px;margin:6px 0 8px}
   .tabs button{padding:4px 10px;font-size:12px;border-radius:999px}
   .tabs button.active{background:var(--brand);color:#fff;border-color:var(--brand)}
@@ -77,10 +81,10 @@
       <h2><span class="step-no">1</span>放入要对外分享的文档</h2>
       <label>文档标题（只用于报告，可随便写）</label>
       <input type="text" id="docName" value="周报草稿.md">
-      <label>正文（直接粘贴，或从下面选文件载入；仅在本机处理）</label>
+      <label>正文（直接粘贴，或从下面选文件载入；支持 .txt/.md/.csv/.json/.log/.html/.docx，仅在本机处理）</label>
       <textarea id="docText" placeholder="把准备发出去的周报、复盘、随笔、工单…粘到这里"></textarea>
       <div class="row" style="margin-top:8px">
-        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.log,.html,.htm" class="muted">
+        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.log,.html,.htm,.docx" class="muted">
         <button id="loadSample" type="button">载入示例文档</button>
         <span class="muted" id="charCount">0 字符</span>
       </div>
@@ -122,6 +126,7 @@
     <div class="tabs">
       <button id="tabSan" class="active" type="button">脱敏副本</button>
       <button id="tabRep" type="button">审计报告（Markdown）</button>
+      <button id="tabDiff" type="button">改动对比</button>
     </div>
     <pre class="out" id="outPre">还没有生成。完成第 3 步后点「生成脱敏副本与审计报告」。</pre>
     <div class="row" style="margin-top:10px">
@@ -171,9 +176,88 @@
   $('fileInput').addEventListener('change', e => {
     const f = e.target.files[0]; if(!f) return;
     const r = new FileReader();
+    if(/\.docx$/i.test(f.name)){
+      r.onload = async () => {
+        try {
+          const b64 = arrayBufferToBase64(r.result);
+          const res = await fetch('/api/extract', {method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({data_base64: b64})});
+          const data = await res.json();
+          if(!res.ok) throw new Error(data.error || 'docx 解析失败');
+          $('docText').value = data.text; $('docName').value = f.name;
+          refreshCount(); syncReviewValidity();
+          if(!state.review || !state.stale){ $('reviewStatus').textContent = '已载入 .docx：' + data.chars + ' 字符'; }
+        } catch(err){ $('reviewStatus').textContent = 'docx 解析失败：' + err.message; }
+      };
+      r.readAsArrayBuffer(f);
+      return;
+    }
     r.onload = () => { $('docText').value = r.result; $('docName').value = f.name; refreshCount(); syncReviewValidity(); };
     r.readAsText(f, 'utf-8');
   });
+
+  function arrayBufferToBase64(buf){
+    const bytes = new Uint8Array(buf); let binary = ''; const chunk = 0x8000;
+    for(let i = 0; i < bytes.length; i += chunk){
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  /* 行级 diff：行数相同直接逐行比；否则在规模可控时做 LCS，过大则退化为整段删除/新增 */
+  function computeLineDiff(aLines, bLines){
+    const n = aLines.length, m = bLines.length, out = [];
+    if(n === m){
+      for(let i = 0; i < n; i++){
+        out.push({t: aLines[i] === bLines[i] ? 'eq' : 'chg', a: aLines[i], b: bLines[i]});
+      }
+      return out;
+    }
+    if(n * m > 2500000){
+      aLines.forEach(l => out.push({t:'del', a:l}));
+      bLines.forEach(l => out.push({t:'add', b:l}));
+      return out;
+    }
+    const dp = new Uint32Array((n + 1) * (m + 1));
+    for(let i = n - 1; i >= 0; i--){
+      for(let j = m - 1; j >= 0; j--){
+        dp[i * (m + 1) + j] = aLines[i] === bLines[j]
+          ? dp[(i + 1) * (m + 1) + (j + 1)] + 1
+          : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + (j + 1)]);
+      }
+    }
+    let i = 0, j = 0;
+    while(i < n && j < m){
+      if(aLines[i] === bLines[j]){ out.push({t:'eq', a:aLines[i]}); i++; j++; }
+      else if(dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + (j + 1)]){ out.push({t:'del', a:aLines[i]}); i++; }
+      else { out.push({t:'add', b:bLines[j]}); j++; }
+    }
+    while(i < n){ out.push({t:'del', a:aLines[i]}); i++; }
+    while(j < m){ out.push({t:'add', b:bLines[j]}); j++; }
+    return out;
+  }
+
+  function renderDiff(){
+    const before = state.reviewText || '';
+    const after = state.redact ? state.redact.sanitized : '';
+    const rows = computeLineDiff(before.split('\n'), after.split('\n'));
+    const pre = $('outPre'); pre.innerHTML = '';
+    let changed = 0;
+    rows.forEach(r => {
+      const span = document.createElement('span');
+      if(r.t === 'eq'){ span.className = 'diff-line diff-eq'; span.textContent = '  ' + r.a; }
+      else if(r.t === 'del'){ span.className = 'diff-line diff-del'; span.textContent = '- ' + r.a; changed++; }
+      else if(r.t === 'add'){ span.className = 'diff-line diff-add'; span.textContent = '+ ' + r.b; changed++; }
+      else {
+        span.className = 'diff-line';
+        const d = document.createElement('span'); d.className = 'diff-line diff-del'; d.textContent = '- ' + r.a;
+        const a = document.createElement('span'); a.className = 'diff-line diff-add'; a.textContent = '+ ' + r.b;
+        span.appendChild(d); span.appendChild(a); changed++;
+      }
+      pre.appendChild(span);
+    });
+    if(!changed){ pre.textContent = '脱敏前后内容一致（没有任何改动）。'; }
+  }
 
   function renderSteps(steps, note){
     const ul = $('steps'); ul.innerHTML = '';
@@ -277,11 +361,14 @@
     state.tab = tab;
     $('tabSan').classList.toggle('active', tab==='san');
     $('tabRep').classList.toggle('active', tab==='rep');
+    $('tabDiff').classList.toggle('active', tab==='diff');
     if(!state.redact){ return; }
+    if(tab === 'diff'){ renderDiff(); return; }
     $('outPre').textContent = tab === 'san' ? state.redact.sanitized : state.redact.report_md;
   }
   $('tabSan').onclick = () => showTab('san');
   $('tabRep').onclick = () => showTab('rep');
+  $('tabDiff').onclick = () => showTab('diff');
 
   function download(name, content){
     const blob = new Blob([content], {type:'text/plain;charset=utf-8'});
@@ -292,7 +379,7 @@
   $('btnDownRep').onclick = () => { if(state.redact) download(($('docName').value.replace(/\.[^.]+$/,'') || '文档') + '.shareguard.report.md', state.redact.report_md); };
   $('btnCopy').onclick = async () => {
     if(!state.redact) return;
-    const txt = state.tab === 'san' ? state.redact.sanitized : state.redact.report_md;
+    const txt = state.tab === 'rep' ? state.redact.report_md : state.redact.sanitized;
     try { await navigator.clipboard.writeText(txt); $('btnCopy').textContent = '已复制'; setTimeout(()=>$('btnCopy').textContent='复制当前内容', 1200); }
     catch(e){ alert('复制失败，请手动选择文本复制'); }
   };
@@ -317,7 +404,7 @@
       $('btnRedact').click();
       await waitFor(() => state.redact, 15000);
       await sleep(300);
-      showTab(demo === 'san' ? 'san' : 'rep');
+      showTab(demo === 'san' ? 'san' : demo === 'diff' ? 'diff' : 'rep');
       await sleep(300);
     })();
   }

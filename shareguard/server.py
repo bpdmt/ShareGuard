@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -17,6 +18,7 @@ from urllib.parse import urlparse
 
 from .agent import run_review
 from .detectors import Finding
+from .docx_reader import extract_docx_text
 from .redact import VALID_DECISIONS, VALID_SEVERITIES, apply_decisions
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -156,12 +158,36 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "跨站请求被拒绝（Origin 与当前站点不一致）"}, 403)
             return
         path = urlparse(self.path).path
-        if path not in ("/api/review", "/api/redact"):
+        if path not in ("/api/review", "/api/redact", "/api/extract"):
             self._send_json({"error": "not found"}, 404)
             return
         body, err = self._read_json()
         if err is not None:
             self._send_json({"error": err[1]}, err[0])
+            return
+
+        if path == "/api/extract":
+            b64 = body.get("data_base64")
+            if not isinstance(b64, str) or not b64:
+                self._send_json({"error": "缺少 data_base64"}, 400)
+                return
+            try:
+                raw = base64.b64decode(b64, validate=True)
+            except Exception:  # noqa: BLE001
+                self._send_json({"error": "data_base64 不是合法 Base64"}, 400)
+                return
+            if len(raw) > 3 * 1024 * 1024:
+                self._send_json({"error": "docx 文件过大（上限 3MB）"}, 413)
+                return
+            try:
+                text = extract_docx_text(raw)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 400)
+                return
+            if len(text) > MAX_TEXT:
+                self._send_json({"error": f"文档过长（{len(text)} 字符，上限 {MAX_TEXT} 字符），请分段体检"}, 413)
+                return
+            self._send_json({"text": text, "chars": len(text)})
             return
 
         if path == "/api/review":

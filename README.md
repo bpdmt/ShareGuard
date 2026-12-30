@@ -4,7 +4,7 @@
 
 ## 这是什么
 
-ShareGuard 是一个**本地网页 App + 审查 Agent**：把准备对外发出的周报、复盘、工单、笔记粘进来（或选文件载入），Agent 会自动扫描其中的身份证号、手机号、银行卡、邮箱、内网 IP / 内网链接、API Key / 口令 / 私钥、以及你自定义的内部代号；逐条给出**处置建议 + 依据**，由你在界面上确认（占位符替换 / 打码 / 删除 / 保留），最后一键生成**脱敏副本**和一份可归档的**审计报告**。
+ShareGuard 是一个**本地网页 App + 审查 Agent**：把准备对外发出的周报、复盘、工单、笔记粘进来（或选文件载入，支持 `.txt/.md/.csv/.json/.log/.html/.docx`），Agent 会自动扫描其中的身份证号、手机号、银行卡、邮箱、护照号、车牌号、统一社会信用代码、内网 IP / 内网链接、API Key / 口令 / 私钥、以及你自定义的内部代号；逐条给出**处置建议 + 依据**，由你在界面上确认（占位符替换 / 打码 / 删除 / 保留），最后一键生成**脱敏副本**、一份可归档的**审计报告**和**改动对比**视图。
 
 - 真实痛点：对外分享前靠肉眼逐行检查，漏一个手机号/密钥就是事故；通用大模型脱敏又要上传原文。
 - 我们的做法：**数据不出本机**（只监听 127.0.0.1、无外部 CDN/请求），确定性规则引擎保证不胡编，Agent 只做"候选 + 建议"，**导出前必须人工确认**。
@@ -25,7 +25,7 @@ Windows 也可以双击 `start.cmd`，Linux/macOS 用 `bash start.sh`。
 1. 点「载入示例文档」（或粘贴自己的文本 / 选文件）；
 2. 点「① 让 Agent 开始体检」，看 Agent 的 5 步轨迹与风险横幅；
 3. 在「人工复核」区逐条确认处置方式（默认已按建议选好）；
-4. 点「② 生成脱敏副本与审计报告」，切换「脱敏副本 / 审计报告」标签，下载两个文件。
+4. 点「② 生成脱敏副本与审计报告」，切换「脱敏副本 / 审计报告 / 改动对比」标签，下载两个文件。
 
 可选：勾选「启用本机语义提示（Ollama）」时，会调用本机 `http://127.0.0.1:11434` 上的 Ollama（默认模型 `qwen3.5:9b`，可用环境变量 `OLLAMA_MODEL` / `OLLAMA_BASE_URL` 覆盖）提示可能的内部代号 / 客户名；不可达时自动降级为纯规则模式，不会报错，也不会访问公网。
 
@@ -37,6 +37,9 @@ Windows 也可以双击 `start.cmd`，Linux/macOS 用 `bash start.sh`。
 | 银行卡号 | 16–19 位 + Luhn 校验 | 高 | 占位符替换 | 敏感个人信息（金融账户） |
 | 手机号（中国大陆） | `1[3-9]` 11 位边界匹配 | 高 | 打码（前 3 后 4） | 个人信息 |
 | 电子邮箱 | 标准邮箱格式 | 中 | 打码 | 个人信息 |
+| 统一社会信用代码 | 18 位 + GB 32100 mod 31 校验 | 中 | 打码 | 可关联企业/组织主体 |
+| 护照号（中国） | `E`+8 位 / `G`+8 位等旧新版格式 | 高 | 占位符替换 | 敏感个人信息（出入境证件） |
+| 车牌号（中国大陆） | 省份简称 + 字母 + 5–6 位（含新能源/警学挂港澳） | 中 | 打码 | 个人信息（车辆/行踪关联） |
 | 私钥 / 证书私钥块 | `-----BEGIN ... PRIVATE KEY-----` | 高 | 删除 | 密钥泄露即失守 |
 | API Key / Token / JWT | `sk-` / `ghp_` / `AKIA` / `xox*` / `AIza` / JWT | 高 | 删除 | 凭据类敏感信息 |
 | 口令 / 验证码字段 | `password=` `pwd:` `token=` 等赋值写法 | 高 | 删除 | 凭据类敏感信息 |
@@ -64,15 +67,17 @@ ShareGuard/
 │   ├── detectors.py   # 规则引擎：校验位/Luhn/正则 + 自定义词；Finding 数据类 + 风险汇总
 │   ├── redact.py      # 按人工决策替换，生成脱敏副本 + Markdown 审计报告
 │   ├── agent.py       # 审查 Agent：5 步轨迹 + 可选本机 Ollama 语义提示
-│   ├── server.py      # 标准库 http.server：/、/api/health、/api/review、/api/redact（仅 127.0.0.1）
-│   ├── cli.py         # 命令行入口（check，退出码 2/1/0，可写 out-dir）
+│   ├── server.py      # 标准库 http.server：/、/api/health、/api/review、/api/redact、/api/extract（仅 127.0.0.1）
+│   ├── docx_reader.py # 纯标准库 .docx 文本提取（zipfile + ElementTree，带解压体积上限）
+│   ├── cli.py         # 命令行入口（check，退出码 2/1/0，可写 out-dir，支持 .docx）
 │   └── fi_adapter.py  # Future AGI 适配：fixture 评测、eval rows、guard_export 护栏、可选云端评估
-├── web/index.html     # 单页控制台（无外部资源，原生 JS；?demo= 自动演示模式）
+├── web/index.html     # 单页控制台（无外部资源，原生 JS；?demo= 自动演示模式；含改动对比视图）
 ├── qwenpaw-skill/shareguard-privacy-check/  # QwenPaw Skill 包（SKILL.md、agent-card.json、scripts/）
-├── tests/             # unittest：test_core.py（13）、test_extras.py（6）、test_security.py（15）
+├── tests/             # unittest：test_core(13)、test_extras(6)、test_security(15)、test_features(10)
 ├── examples/draft.md  # 示例文档
 ├── scripts/make_demo_video.py  # 截图+TTS→demo.mp4 合成脚本
-├── docs/参赛说明.md + docs/demo/ # 参赛文案、90 秒分镜、截图与旁白素材
+├── docs/参赛说明.md、docs/路演稿_2分钟.md + docs/demo/ # 参赛文案、路演稿、90 秒分镜、截图与旁白素材
+├── LICENSE            # MIT
 ├── demo.mp4           # 演示视频（约 52 秒，1080p）
 ├── start.cmd / start.sh
 └── README.md
@@ -81,6 +86,7 @@ ShareGuard/
 API（JSON）：
 - `POST /api/review` `{text, doc_name?, custom_terms?: [], use_llm?: bool}` → `{findings, risk, steps, llm_note}`
 - `POST /api/redact` `{text, doc_name?, findings, decisions: {F01:"token"|"mask"|"delete"|"keep"}}` → `{sanitized, report_md, stats}`（服务端会再校验命中区间与原文是否对得上，防篡改；`stats.skipped` 为对不上而被跳过的条数）
+- `POST /api/extract` `{data_base64}`（.docx 文件内容，≤3MB）→ `{text, chars}`（本机解析，不落盘）
 
 安全基线（v0.1 安全审查后加固）：
 - 仅监听 `127.0.0.1`，并校验 `Host`（防 DNS rebinding）、`Origin`（防跨站 POST）、`Content-Type`（只收 `application/json`，不合法返回 415）；
@@ -95,7 +101,7 @@ API（JSON）：
 
 ```bash
 cd ShareGuard
-python -m unittest discover -s tests -p "test_*.py" -v    # 34 个用例（核心 13 + CLI/FI 适配 6 + 安全/性能 15）
+python -m unittest discover -s tests -p "test_*.py" -v    # 44 个用例（核心 13 + CLI/FI 6 + 安全/性能 15 + 新规则/docx 10）
 ```
 
 ## 命令行（CLI）与 QwenPaw Skill
