@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShareGuard · 分享前隐私体检台</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --ink:#1b2330; --muted:#667085; --line:#e3e8f0;
+    --brand:#2f5bea; --brand-ink:#fff; --high:#d92d20; --high-bg:#fef3f2;
+    --med:#b54708; --med-bg:#fffaeb; --low:#175cd3; --low-bg:#eff8ff; --safe:#067647; --safe-bg:#ecfdf3;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;gap:12px}
+  header .logo{width:30px;height:30px;border-radius:8px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700}
+  header h1{font-size:17px;margin:0}
+  header .sub{color:var(--muted);font-size:12px}
+  header .spacer{flex:1}
+  .pill{font-size:12px;background:#ecfdf3;color:#067647;border:1px solid #abefc6;border-radius:999px;padding:2px 10px}
+  main{max-width:1200px;margin:0 auto;padding:20px 24px 60px}
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{font-size:14px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .step-no{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--brand);color:#fff;font-size:12px}
+  label{font-size:12px;color:var(--muted);display:block;margin:8px 0 4px}
+  input[type=text],textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;background:#fff;color:var(--ink)}
+  textarea{min-height:220px;resize:vertical;font-family:ui-monospace,Consolas,"Microsoft YaHei",monospace;font-size:13px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer;color:var(--ink)}
+  button.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .muted{color:var(--muted);font-size:12px}
+  .steps{margin:0;padding:0;list-style:none}
+  .steps li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  .steps li:last-child{border-bottom:none}
+  .steps .tool{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--brand);background:#eef2ff;border-radius:4px;padding:0 5px;margin-right:6px}
+  .banner{border-radius:12px;padding:12px 16px;margin:14px 0;font-weight:600;border:1px solid}
+  .banner.high{background:var(--high-bg);border-color:#fecdca;color:var(--high)}
+  .banner.medium{background:var(--med-bg);border-color:#fedf89;color:var(--med)}
+  .banner.low{background:var(--low-bg);border-color:#b2ddff;color:var(--low)}
+  .banner.safe{background:var(--safe-bg);border-color:#abefc6;color:var(--safe)}
+  .finding{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+  .finding .head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .badge{font-size:11px;border-radius:999px;padding:1px 8px;font-weight:600}
+  .badge.high{background:var(--high-bg);color:var(--high)}
+  .badge.medium{background:var(--med-bg);color:var(--med)}
+  .badge.low{background:var(--low-bg);color:var(--low)}
+  .finding .fid{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--muted)}
+  .finding .snippet{margin:6px 0;font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#f8fafc;border-radius:6px;padding:6px 8px;white-space:pre-wrap;word-break:break-all}
+  .finding mark{background:#fde68a;padding:0 2px;border-radius:3px}
+  .finding .basis{font-size:12px;color:var(--muted);margin-bottom:6px}
+  .finding select{padding:4px 8px;border-radius:6px;border:1px solid var(--line);font:inherit;font-size:12px}
+  pre.out{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px;font-size:12px;overflow:auto;max-height:340px;white-space:pre-wrap;word-break:break-word;margin:0}
+  .tabs{display:flex;gap:6px;margin:6px 0 8px}
+  .tabs button{padding:4px 10px;font-size:12px;border-radius:999px}
+  .tabs button.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .footer-note{margin-top:26px;color:var(--muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">S</div>
+  <div>
+    <h1>ShareGuard <span style="font-weight:400;color:var(--muted);font-size:13px">· 分享前隐私体检台</span></h1>
+    <div class="sub">先体检，后分享 —— App 负责预览与确认，Agent 负责扫描与建议，数据不出本机</div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill">本地离线 · 仅 127.0.0.1</span>
+</header>
+
+<main>
+  <div class="grid">
+    <!-- 左：文档输入 -->
+    <section class="card">
+      <h2><span class="step-no">1</span>放入要对外分享的文档</h2>
+      <label>文档标题（只用于报告，可随便写）</label>
+      <input type="text" id="docName" value="周报草稿.md">
+      <label>正文（直接粘贴，或从下面选文件载入；仅在本机处理）</label>
+      <textarea id="docText" placeholder="把准备发出去的周报、复盘、随笔、工单…粘到这里"></textarea>
+      <div class="row" style="margin-top:8px">
+        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.log,.html,.htm" class="muted">
+        <button id="loadSample" type="button">载入示例文档</button>
+        <span class="muted" id="charCount">0 字符</span>
+      </div>
+      <label>自定义敏感词（内部项目代号 / 客户名，逗号或换行分隔，可选）</label>
+      <input type="text" id="customTerms" placeholder="例如：天枢计划, 星海客户">
+      <div class="row" style="margin-top:10px">
+        <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--ink)">
+          <input type="checkbox" id="useLlm"> 启用本机语义提示（Ollama，可选；不可用会自动降级）
+        </label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="btnReview">① 让 Agent 开始体检</button>
+        <span class="muted" id="reviewStatus"></span>
+      </div>
+    </section>
+
+    <!-- 右：Agent 轨迹 + 风险 -->
+    <section class="card">
+      <h2><span class="step-no">2</span>Agent 体检轨迹</h2>
+      <ul class="steps" id="steps"><li class="muted">尚未开始。点左边「让 Agent 开始体检」。</li></ul>
+      <div id="riskBox"></div>
+    </section>
+  </div>
+
+  <!-- 3 复核 -->
+  <section class="card" style="margin-top:18px">
+    <h2><span class="step-no">3</span>人工复核：逐条确认怎么处置（Agent 只给建议，你说了算）</h2>
+    <div class="muted" id="findHint">体检后这里会列出每一处命中。处置方式：占位符替换 / 打码 / 删除 / 保留（需复核）。</div>
+    <div id="findings" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="btnRedact" disabled>② 生成脱敏副本与审计报告</button>
+      <span class="muted" id="redactStatus"></span>
+    </div>
+  </section>
+
+  <!-- 4 输出 -->
+  <section class="card" style="margin-top:18px" id="outputCard">
+    <h2><span class="step-no">4</span>脱敏副本与审计报告</h2>
+    <div class="tabs">
+      <button id="tabSan" class="active" type="button">脱敏副本</button>
+      <button id="tabRep" type="button">审计报告（Markdown）</button>
+    </div>
+    <pre class="out" id="outPre">还没有生成。完成第 3 步后点「生成脱敏副本与审计报告」。</pre>
+    <div class="row" style="margin-top:10px">
+      <button id="btnDownSan" disabled>下载脱敏副本</button>
+      <button id="btnDownRep" disabled>下载审计报告</button>
+      <button id="btnCopy" disabled>复制当前内容</button>
+      <span class="muted" id="stats"></span>
+    </div>
+  </section>
+
+  <div class="footer-note">ShareGuard · 本地隐私体检台 · 规则引擎 + 人工确认 · 本页面不加载任何外部资源</div>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  let state = { review:null, redact:null, decisions:{}, tab:'san' };
+
+  const SAMPLE = `各位好，以下是本周项目同步（请勿外传内部版本）：
+
+1) 天枢计划 v2 联调已完成，压测峰值 1200 QPS；测试账号 13800138000，联系人邮箱 lin@sharetask.cn。
+2) 客户「星海科技」反馈结算单对不上，涉及银行卡 6222 0202 0011 2233 446（户名 王琳），请财务核对。
+3) 新同学入职材料：身份证 11010519900307451X，住址不写了，直接走 OA。
+4) 测试环境数据库地址 192.168.31.40，后台地址 https://ops.corp.example.com:8443/admin，临时口令 password=ShareGuard@2027。
+5) 感谢供应商 sk-demo1234567890abcdefgh 提供接口额度，下周改用正式 key。
+`;
+
+  function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function refreshCount(){ $('charCount').textContent = $('docText').value.length + ' 字符'; }
+  $('docText').addEventListener('input', refreshCount);
+
+  $('loadSample').onclick = () => { $('docText').value = SAMPLE; $('docName').value = '周报草稿（含敏感信息样例）.md'; refreshCount(); };
+
+  $('fileInput').addEventListener('change', e => {
+    const f = e.target.files[0]; if(!f) return;
+    const r = new FileReader();
+    r.onload = () => { $('docText').value = r.result; $('docName').value = f.name; refreshCount(); };
+    r.readAsText(f, 'utf-8');
+  });
+
+  function renderSteps(steps, note){
+    const ul = $('steps'); ul.innerHTML = '';
+    steps.forEach(s => {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="tool">' + esc(s.tool) + '</span><b>' + esc(s.title) + '</b>：' + esc(s.detail);
+      ul.appendChild(li);
+    });
+    if(note){ const li=document.createElement('li'); li.className='muted'; li.textContent = note; ul.appendChild(li); }
+  }
+
+  function maskPreview(t, type){
+    if(type === 'phone' && t.length === 11) return t.slice(0,3) + '****' + t.slice(-4);
+    if(type === 'email'){ const p = t.split('@'); return p[0].slice(0,2) + '***@' + (p[1]||''); }
+    if(t.length <= 4) return '****';
+    return t.slice(0,2) + '****' + t.slice(-2);
+  }
+
+  function snippet(text, f){
+    const a = Math.max(0, f.start - 14), b = Math.min(text.length, f.end + 14);
+    const before = text.slice(a, f.start), hit = text.slice(f.start, f.end), after = text.slice(f.end, b);
+    const shownHit = hit.length > 120 ? hit.slice(0, 60) + ' …（共 ' + hit.length + ' 字符）… ' + hit.slice(-30) : hit;
+    return esc(before) + '<mark>' + esc(shownHit) + '</mark>' + esc(after);
+  }
+
+  $('btnReview').onclick = async () => {
+    const text = $('docText').value;
+    if(!text.trim()){ alert('请先粘贴文档或载入示例文档'); return; }
+    $('btnReview').disabled = true; $('reviewStatus').textContent = 'Agent 正在体检…';
+    $('findings').innerHTML = ''; $('redactStatus').textContent=''; $('btnRedact').disabled = true;
+    try {
+      const terms = $('customTerms').value.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
+      const res = await fetch('/api/review', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({text, doc_name: $('docName').value, custom_terms: terms, use_llm: $('useLlm').checked})});
+      const data = await res.json();
+      if(!res.ok){ throw new Error(data.error || '体检失败'); }
+      state.review = data; state.redact = null; state.decisions = {};
+      renderSteps(data.steps, data.llm_note ? ('语义层：' + data.llm_note) : '');
+      // 风险横幅
+      const r = data.risk;
+      $('riskBox').innerHTML = '<div class="banner ' + esc(r.level) + '">' + esc(r.headline) +
+        ' <span style="font-weight:400">（高 ' + r.high + ' · 中 ' + r.medium + ' · 低 ' + r.low + '）</span></div>';
+      // 命中列表
+      const box = $('findings'); box.innerHTML = '';
+      if(!data.findings.length){
+        $('findHint').textContent = '没有发现规则内敏感信息。仍可生成一份「未命中」的审计报告留档。';
+      } else {
+        $('findHint').textContent = '共 ' + data.findings.length + ' 处命中。逐条选择处置方式（默认已按建议选好），确认后点第 ② 步生成。';
+      }
+      data.findings.forEach(f => {
+        state.decisions[f.id] = f.advice;
+        const card = document.createElement('div'); card.className = 'finding';
+        const opts = [['token','占位符替换〔类型-序号〕'],['mask','打码保留首尾'],['delete','直接删除'],['keep','保留（人工复核）']];
+        let sel = '<select data-fid="' + esc(f.id) + '">' + opts.map(o => '<option value="' + o[0] + '"' + (o[0]===f.advice?' selected':'') + '>' + o[1] + '</option>').join('') + '</select>';
+        card.innerHTML = '<div class="head"><span class="badge ' + esc(f.severity) + '">' + (f.severity==='high'?'高':f.severity==='medium'?'中':'低') + '</span>' +
+          '<b>' + esc(f.label) + '</b><span class="fid">' + esc(f.id) + '</span>' +
+          '<span class="muted">' + esc('L' + (text.slice(0, f.start).split('\n').length)) + ' 起</span></div>' +
+          '<div class="snippet">' + snippet(text, f) + '</div>' +
+          '<div class="basis">依据：' + esc(f.basis) + (f.note ? '（' + esc(f.note) + '）' : '') + '</div>' +
+          '<div class="row"><span class="muted">处置：</span>' + sel + '</div>';
+        box.appendChild(card);
+      });
+      box.querySelectorAll('select').forEach(s => s.addEventListener('change', () => { state.decisions[s.dataset.fid] = s.value; }));
+      $('btnRedact').disabled = false;
+      $('reviewStatus').textContent = '体检完成：' + data.findings.length + ' 处命中';
+    } catch(err){
+      $('reviewStatus').textContent = '出错：' + err.message;
+    } finally { $('btnReview').disabled = false; }
+  };
+
+  $('btnRedact').onclick = async () => {
+    if(!state.review) return;
+    $('btnRedact').disabled = true; $('redactStatus').textContent = '正在生成…';
+    try {
+      const text = $('docText').value;
+      const res = await fetch('/api/redact', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({text, doc_name: $('docName').value, findings: state.review.findings, decisions: state.decisions, purpose: '对外分享前体检'})});
+      const data = await res.json();
+      if(!res.ok){ throw new Error(data.error || '生成失败'); }
+      state.redact = data;
+      $('stats').textContent = '处置：占位替换 ' + data.stats.token + ' · 打码 ' + data.stats.mask + ' · 删除 ' + data.stats.delete + ' · 保留 ' + data.stats.keep + '（' + data.stats.chars_before + ' → ' + data.stats.chars_after + ' 字符）';
+      showTab('san');
+      ['btnDownSan','btnDownRep','btnCopy'].forEach(id => $(id).disabled = false);
+      $('redactStatus').textContent = '已生成，请下载并在分享前人工复核一遍。';
+    } catch(err){ $('redactStatus').textContent = '出错：' + err.message; }
+    finally { $('btnRedact').disabled = false; }
+  };
+
+  function showTab(tab){
+    state.tab = tab;
+    $('tabSan').classList.toggle('active', tab==='san');
+    $('tabRep').classList.toggle('active', tab==='rep');
+    if(!state.redact){ return; }
+    $('outPre').textContent = tab === 'san' ? state.redact.sanitized : state.redact.report_md;
+  }
+  $('tabSan').onclick = () => showTab('san');
+  $('tabRep').onclick = () => showTab('rep');
+
+  function download(name, content){
+    const blob = new Blob([content], {type:'text/plain;charset=utf-8'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  $('btnDownSan').onclick = () => { if(state.redact) download(($('docName').value.replace(/\.[^.]+$/,'') || '文档') + '.shareguard.sanitized.md', state.redact.sanitized); };
+  $('btnDownRep').onclick = () => { if(state.redact) download(($('docName').value.replace(/\.[^.]+$/,'') || '文档') + '.shareguard.report.md', state.redact.report_md); };
+  $('btnCopy').onclick = async () => {
+    if(!state.redact) return;
+    const txt = state.tab === 'san' ? state.redact.sanitized : state.redact.report_md;
+    try { await navigator.clipboard.writeText(txt); $('btnCopy').textContent = '已复制'; setTimeout(()=>$('btnCopy').textContent='复制当前内容', 1200); }
+    catch(e){ alert('复制失败，请手动选择文本复制'); }
+  };
+
+  refreshCount();
+})();
+</script>
+</body>
+</html>
